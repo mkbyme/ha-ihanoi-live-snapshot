@@ -144,9 +144,11 @@ class IhanoiSnapshotAccount:
         )
 
     async def async_setup_periodic_refresh(self, entry: ConfigEntry) -> None:
-        """Start a background re-fetch of the camera list (its wss_url session tokens
-        expire), on top of the manual "Update Camera List" button. No-op if the configured
-        interval is 0 -- see CONF_UPDATE_INTERVAL in const.py."""
+        """Schedule background re-fetches of the camera list (its wss_url session tokens
+        expire), on top of the manual "Update Camera List" button. The first automatic
+        refresh happens after the configured interval, not during entry setup, so a Home
+        Assistant restart can restore cached images without waiting on API/camera requests.
+        No-op if the configured interval is 0 -- see CONF_UPDATE_INTERVAL in const.py."""
         if not self._update_interval_minutes:
             return
 
@@ -158,16 +160,12 @@ class IhanoiSnapshotAccount:
             update_method=self.async_refresh_camera_list,
             update_interval=timedelta(minutes=self._update_interval_minutes),
         )
-        # Don't use async_config_entry_first_refresh: the bundled ihanoi_camera.json is
-        # already loaded as a fallback, so a network hiccup here shouldn't block entry setup.
-        await coordinator.async_refresh()
         # DataUpdateCoordinator only (re)arms its update_interval timer while it has at
         # least one listener (see async_add_listener/_schedule_refresh in HA core's
-        # update_coordinator.py) -- no entity observes this coordinator directly, so
-        # without a listener the timer never gets armed past the manual async_refresh()
-        # above, and the configured interval is silently never honored again. This
-        # permanent no-op listener is what keeps it firing; config_entry=entry above
-        # means HA already cancels it via coordinator.async_shutdown() on unload/reload.
+        # update_coordinator.py) -- no entity observes this coordinator directly, so this
+        # permanent no-op listener keeps the configured interval firing. Registering it
+        # schedules the first refresh after update_interval; config_entry=entry means HA
+        # cancels it via coordinator.async_shutdown() on unload/reload.
         coordinator.async_add_listener(lambda: None)
         self.coordinator = coordinator
 

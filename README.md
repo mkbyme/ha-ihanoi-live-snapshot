@@ -26,7 +26,9 @@ không cần mở app/web iHanoi riêng để xem tình hình giao thông tại 
    camera đã chọn** trong cùng một lần bấm, không cần bấm thêm nút riêng từng camera.
 8. **Tự động làm mới danh sách camera theo chu kỳ** (mặc định 60 phút, chỉnh được
    15/30/60/120/240 phút hoặc tắt hẳn) — phòng trường hợp `wss_url` hết hạn giữa hai lần
-   bấm tay, mỗi lần làm mới cũng tự chụp lại ảnh như nút bấm ở trên.
+   bấm tay, mỗi lần làm mới cũng tự chụp lại ảnh như nút bấm ở trên. Khi Home Assistant
+   khởi động lại, integration khôi phục ảnh đã lưu và chờ hết chu kỳ đã cấu hình mới pull
+   danh sách/chụp ảnh tự động; không gọi API hay chụp ảnh trong lúc khởi động.
 9. Có thể đổi danh sách camera đồng bộ và chu kỳ tự động làm mới sau khi cài đặt mà
    không cần xóa integration.
 10. Tên entity/device lấy từ tên camera trong danh sách iHanoi (rút gọn dưới 100 ký tự),
@@ -120,7 +122,9 @@ Hoặc tìm thủ công: **Settings > Devices & Services > Add Integration** →
 
 Sau khi xác nhận, mỗi camera được chọn sẽ xuất hiện như một Device riêng, gồm entity ảnh,
 entity ảnh preview và nút cập nhật ở trên. Bấm nút cập nhật (hoặc gọi qua automation) để
-có snapshot đầu tiên — ảnh sẽ trống cho tới khi được chụp lần đầu.
+có snapshot đầu tiên — ảnh sẽ trống cho tới khi được chụp lần đầu. Sau khi đã có ảnh, ảnh
+được lưu và khôi phục khi Home Assistant khởi động lại; lần tự động pull/chụp tiếp theo
+diễn ra sau khoảng thời gian đã cấu hình.
 
 ### Thay đổi danh sách camera / chu kỳ cập nhật / tỉ lệ nén sau khi cài đặt
 

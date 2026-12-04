@@ -178,19 +178,15 @@ pattern, just for a different purpose (refreshing a lookup table, not entity sta
   it builds a `DataUpdateCoordinator[None]` (`config_entry=entry`, `update_method=`
   `self.async_refresh_camera_list`) on a `timedelta(minutes=self._update_interval_minutes)`
   interval, called from `__init__.py`'s `async_setup_entry` right after the initial
-  `async_load_camera_list()`. It's a no-op (`self.coordinator` stays `None`) when the
-  configured interval is 0. Uses `coordinator.async_refresh()`, not
-  `async_config_entry_first_refresh()`, on purpose — the bundled JSON is already a working
-  fallback, so a network hiccup on this initial background refresh shouldn't block entry
-  setup with `ConfigEntryNotReady`. Immediately after that initial refresh it also calls
-  `coordinator.async_add_listener(lambda: None)` — a permanent no-op listener. This isn't
-  decorative: `DataUpdateCoordinator` only (re)arms its `update_interval` timer while
-  `self._listeners` is non-empty (see HA core's `update_coordinator.py`), and since no
-  entity observes this coordinator directly, without that listener the timer would arm
-  once (implicitly, via the manual `async_refresh()` above) and then never get rearmed —
-  the configured interval would silently only ever fire once, at startup. `config_entry=
-  entry` above means HA already wires `coordinator.async_shutdown()` into the entry's
-  unload, so this listener doesn't need manual cleanup.
+  `async_load_camera_list()`. It does not run a fetch during entry setup; adding its
+  permanent no-op listener schedules the first pull after the configured interval. This
+  keeps a Home Assistant restart from waiting on the live API or a capture from every
+  selected camera, while the saved snapshots are restored before entities are set up. It's
+  a no-op (`self.coordinator` stays `None`) when the configured interval is 0.
+  `DataUpdateCoordinator` only (re)arms its `update_interval` timer while
+  `self._listeners` is non-empty (see HA core's `update_coordinator.py`), and no entity
+  observes this coordinator directly, so the listener is needed to keep the timer firing.
+  `config_entry=entry` means HA wires `coordinator.async_shutdown()` into entry unload.
 - `config_flow.py` — now **two steps**: `user` (a `SelectSelector` DROPDOWN,
   `multiple=True`, built from the bundled camera list — no login/API call needed for setup,
   unlike the ToanThang sibling — plus a second `SelectSelector` DROPDOWN, `custom_value=True`,
