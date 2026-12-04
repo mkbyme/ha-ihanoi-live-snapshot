@@ -3,11 +3,11 @@
   "name": "iHanoi Live Snapshot",
   "codeowners": ["@mkbyme"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http", "media_source"],
   "documentation": "https://github.com/mkbyme/ha-ihanoi-live-snapshot",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/mkbyme/ha-ihanoi-live-snapshot/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.0.11"
+  "version": "1.0.12"
 }

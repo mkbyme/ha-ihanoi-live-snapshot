@@ -6,10 +6,12 @@
         "description": "Chọn các camera muốn thêm vào Home Assistant. Có thể thêm/bớt sau trong phần Cấu hình (Options) của tích hợp.",
         "data": {
           "cameras": "Camera",
-          "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)"
+          "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)",
+          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)"
         },
         "data_description": {
-          "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'."
+          "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'.",
+          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát."
         }
       },
       "quality": {
@@ -20,7 +22,8 @@
     "error": {
       "no_cameras_selected": "Vui lòng chọn ít nhất một camera.",
       "invalid_update_interval": "Chu kỳ cập nhật phải là một số nguyên không âm (phút).",
-      "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100."
+      "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100.",
+      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps."
     },
     "abort": {
       "single_instance_allowed": "Chỉ được phép có một cấu hình cho tích hợp này."
@@ -32,10 +35,12 @@
         "title": "Cập nhật danh sách camera đã chọn",
         "data": {
           "cameras": "Camera",
-          "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)"
+          "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)",
+          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)"
         },
         "data_description": {
-          "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'."
+          "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'.",
+          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát."
         }
       },
       "quality": {
@@ -46,7 +51,58 @@
     "error": {
       "no_cameras_selected": "Vui lòng chọn ít nhất một camera.",
       "invalid_update_interval": "Chu kỳ cập nhật phải là một số nguyên không âm (phút).",
-      "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100."
+      "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100.",
+      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps."
+    }
+  },
+  "entity": {
+    "switch": {
+      "snapshot_video": {
+        "name": "Snapshot video"
+      }
+    },
+    "number": {
+      "video_duration": {
+        "name": "Thời lượng video"
+      }
+    },
+    "select": {
+      "video_resolution": {
+        "name": "Độ phân giải video tối đa",
+        "state": {
+          "source": "Nguyên gốc từ nguồn",
+          "3k": "3K (3072×1728)",
+          "2k": "2K (2560×1440)",
+          "full_hd": "Full HD (1920×1080)",
+          "hd": "HD (1280×720)"
+        }
+      }
+    },
+    "sensor": {
+      "video_last_update": {
+        "name": "Lần cập nhật video gần nhất"
+      },
+      "video_status": {
+        "name": "Trạng thái video",
+        "state": {
+          "idle": "Chưa có video",
+          "capturing": "Đang thu video",
+          "processing": "Đang xử lý",
+          "ready": "Sẵn sàng",
+          "error": "Lỗi"
+        }
+      }
+    }
+  },
+  "selector": {
+    "video_frame_rate": {
+      "options": {
+        "source": "Source (giữ FPS nguồn)",
+        "24": "24 fps",
+        "15": "15 fps",
+        "10": "10 fps",
+        "5": "5 fps"
+      }
     }
   }
 }

@@ -2,7 +2,8 @@
 
 - `IhanoiSnapshotUpdateButton`: one per camera -- the "update trigger" from README.md,
   meant to be called from automations. Pressing it captures a fresh snapshot and pushes
-  it to that camera's image entity.
+  it to that camera's image entity. Optional video continues in the background after the
+  image is ready, with its progress exposed by the video sensors.
 - `IhanoiCameraListRefreshButton`: one per config entry -- re-fetches
   ihanoi_camera.json from the live API (the wss_url session tokens it contains expire)
   and then re-captures every selected camera's snapshot, so there's no need to also

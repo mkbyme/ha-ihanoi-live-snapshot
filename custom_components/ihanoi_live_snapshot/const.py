@@ -4,6 +4,29 @@ DOMAIN = "ihanoi_live_snapshot"
 
 CONF_CAMERAS = "cameras"
 
+# Per-camera video capture switches; cameras remain image-only by default.
+CONF_CAMERA_LOAD_VIDEO = "camera_load_video"
+DEFAULT_LOAD_VIDEO = False
+CONF_CAMERA_VIDEO_DURATION = "camera_video_duration"
+DEFAULT_VIDEO_DURATION_SECONDS = 10
+MIN_VIDEO_DURATION_SECONDS = 1
+MAX_VIDEO_DURATION_SECONDS = 60
+CONF_CAMERA_VIDEO_RESOLUTION = "camera_video_resolution"
+DEFAULT_VIDEO_RESOLUTION = "source"
+VIDEO_RESOLUTIONS = {
+    "source": None,
+    "3k": (3072, 1728),
+    "2k": (2560, 1440),
+    "full_hd": (1920, 1080),
+    "hd": (1280, 720),
+}
+# Shared by all cameras; "source" preserves the stream's native cadence.
+CONF_VIDEO_FRAME_RATE = "video_frame_rate"
+DEFAULT_VIDEO_FRAME_RATE = "source"
+VIDEO_FRAME_RATE_OPTIONS = ["source", "24", "15", "10", "5"]
+VIDEO_STATUSES = ["idle", "capturing", "processing", "ready", "error"]
+MAX_VIDEO_BYTES = 64 * 1024 * 1024
+
 # Per-camera JPEG compression quality, keyed by camera_id (dict of camera_id -> int).
 # Used both for the full-size snapshot and the preview thumbnail below, so there's one
 # knob per camera instead of two -- see device.py's IhanoiSnapshotAccount.camera_quality

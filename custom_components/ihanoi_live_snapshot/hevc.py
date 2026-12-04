@@ -16,7 +16,11 @@ keyframe picture as complete.
 from __future__ import annotations
 
 import logging
+import math
+import re
 import subprocess
+import tempfile
+from datetime import datetime
 from pathlib import Path
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,6 +75,7 @@ class KeyframeCollector:
     def __init__(self) -> None:
         self.nals: list[bytes] = []
         self.in_keyframe = False
+        self._has_picture = False
         self.done = False
 
     def feed(self, ws_binary_message: bytes) -> None:
@@ -88,14 +93,175 @@ class KeyframeCollector:
             return
 
         if nal_type in PARAM_SET_TYPES or nal_type in KEYFRAME_SLICE_TYPES:
+            if nal_type in KEYFRAME_SLICE_TYPES:
+                if self._has_picture and len(nal) >= 3 and nal[2] & 0x80:
+                    self.done = True
+                    return
+                self._has_picture = True
             self.nals.append(nal)
-        else:
+        elif self._has_picture:
             # First NAL that isn't part of the keyframe picture -> it's complete.
             self.done = True
+        # Ignore auxiliary NALs (e.g. prefix SEI) before the first IDR slice.
 
 
 def build_annexb(nals: list[bytes]) -> bytes:
     return b"".join(START_CODE + nal for nal in nals)
+
+
+class VideoCollector:
+    """Collect complete HEVC pictures from the first VPS for a bounded duration.
+
+    HEVC's first_slice_segment_in_pic_flag counts pictures rather than slice NALs:
+    some cameras send multiple slices per picture. Native HEVC timing determines
+    the required picture count, regardless of network jitter or buffered delivery.
+    Arrival times are a fallback for streams without usable timing information.
+    Stop before the next picture so the last collected picture is complete.
+    """
+
+    def __init__(self, duration: float, max_bytes: int) -> None:
+        self.nals: list[bytes] = []
+        self.started_at: float | None = None
+        self.elapsed = 0.0
+        self.frame_count = 0
+        self.source_frame_rate: float | None = None
+        self.done = False
+        self._duration = duration
+        self._max_bytes = max_bytes
+        self._size = 0
+
+    def feed(self, message: bytes, now: float) -> None:
+        if self.done or (parsed := _parse_nal(message)) is None:
+            return
+        nal_type, nal = parsed
+        if not self.nals and nal_type != NAL_VPS:
+            return
+        if nal_type <= 31 and len(nal) >= 3 and nal[2] & 0x80:
+            if self.started_at is None:
+                self.started_at = now
+            self.elapsed = now - self.started_at
+            complete = (
+                self.frame_count >= math.ceil(self._duration * self.source_frame_rate - 1e-6)
+                if self.source_frame_rate is not None else self.elapsed >= self._duration
+            )
+            if self.frame_count and complete:
+                self.done = True
+                return
+            self.frame_count += 1
+        self._size += len(START_CODE) + len(nal)
+        if self._size > self._max_bytes:
+            raise RuntimeError("Video capture exceeded the buffer size limit.")
+        self.nals.append(nal)
+
+    @property
+    def frame_rate(self) -> float:
+        """Frame rate for the complete pictures collected over the measured duration."""
+        if not self.done or (self.source_frame_rate is None and self.elapsed <= 0):
+            raise RuntimeError("Video capture is incomplete.")
+        return self.source_frame_rate or self.frame_count / self.elapsed
+
+
+def detect_frame_rate(annexb_bytes: bytes) -> float | None:
+    """Read the decoder's exact native frame rate, including fractional rates.
+
+    Use ffmpeg, already required for snapshots, rather than adding an ffprobe
+    dependency. showinfo exposes the decoder rate as a rational; the demuxer's
+    default 25 fps is not reliable for streams that actually signal e.g. 12 fps.
+    Blocking: run in HA's executor, alongside image decoding and socket reading.
+    """
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "info", "-threads", "2", "-framerate", "1/1000",
+         "-f", "hevc", "-i", "pipe:0",
+         "-vf", "showinfo", "-frames:v", "1", "-f", "null", "-"],
+        input=annexb_bytes, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15,
+    )
+    match = re.search(rb"config in time_base:.*frame_rate:\s*(\d+)/(\d+)", proc.stderr)
+    if proc.returncode == 0 and match and int(match[2]):
+        rate = int(match[1]) / int(match[2])
+        # A distinctive low demuxer default lets streams without timing return
+        # None instead of being mistaken for a native 25 fps stream.
+        if math.isfinite(rate) and 0.1 <= rate <= 240:
+            return rate
+    return None
+
+
+def encode_video_to_mp4(
+    annexb_bytes: bytes,
+    frame_rate: float,
+    size: tuple[int, int] | None = None,
+    timestamp: datetime | None = None,
+    output_frame_rate: int | None = None,
+    duration: float | None = None,
+) -> bytes:
+    """Convert the collected HEVC stream into browser-compatible H.264 MP4 bytes.
+
+    Preserve native HEVC timestamps; only resample when an output FPS was selected.
+    A seekable temporary file allows faststart MP4 with a complete index, so browser
+    playback and seeking do not wait for a large fragmented keyframe group.
+    Blocking: run in HA's executor. Bound encoder threads and execution time.
+    """
+    filters = ["setpts=PTS-STARTPTS"]
+    if output_frame_rate is not None:
+        filters.append(f"fps={output_frame_rate}:start_time=0:round=near")
+    if size is None:
+        filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+    else:
+        width, height = size
+        filters.append(
+            f"scale=w='min(iw,{width})':h='min(ih,{height})'"
+            ":force_original_aspect_ratio=decrease:force_divisible_by=2"
+        )
+    base_filters = list(filters)
+    if timestamp is not None:
+        # gmtime plus the capture's local UTC offset gives a clock tied to the
+        # recorded frames, independent of the host timezone and encoding time.
+        offset = timestamp.utcoffset()
+        epoch = timestamp.timestamp() + (offset.total_seconds() if offset else 0)
+        text = rf"%{{pts\:gmtime\:{epoch:.6f}\:%Y-%m-%d %H\\\:%M\\\:%S}}"
+        filters.append(
+            f"drawtext=fontfile='{_escape_drawtext(str(_FONT_PATH))}':text='{text}'"
+            ":fontcolor=white:fontsize=h/32:box=1:boxcolor=black@0.5"
+            ":boxborderw=6:x=w-tw-10:y=h-th-10"
+        )
+
+    head = [
+        "ffmpeg", "-y", "-v", "error", "-xerror", "-threads", "2",
+        "-filter_threads", "2", "-err_detect", "explode",
+        # -framerate only supplies missing demuxer timing. Input -r would replace
+        # the decoder's timestamps and distort motion after delayed/bursty reads.
+        "-framerate", f"{frame_rate:.9f}", "-f", "hevc", "-i", "pipe:0", "-an",
+    ]
+    tail = [
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+        "-tune", "zerolatency", "-g", str(max(1, round((output_frame_rate or frame_rate) * 2))),
+        "-pix_fmt", "yuv420p", "-threads", "2",
+        "-fps_mode", "passthrough", "-movflags", "+faststart",
+    ]
+    if duration is not None:
+        tail.extend(["-t", f"{duration:g}"])
+    tail.extend(["-f", "mp4"])
+
+    def run(active_filters: list[str], path: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            head + ["-vf", ",".join(active_filters)] + tail + [str(path)],
+            input=annexb_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=120,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="ihanoi-video-") as directory:
+        path = Path(directory) / "clip.mp4"
+        proc = run(filters, path)
+        if proc.returncode and timestamp is not None and b"drawtext" in proc.stderr.lower():
+            _LOGGER.warning(
+                "ffmpeg video timestamp overlay failed; encoding without the label: %s",
+                proc.stderr.decode(errors="replace").strip(),
+            )
+            proc = run(base_filters, path)
+        if proc.returncode != 0 or not path.is_file() or not path.stat().st_size:
+            raise RuntimeError(
+                "ffmpeg failed to encode the video: " + proc.stderr.decode(errors="replace")
+            )
+        return path.read_bytes()
 
 
 def _escape_drawtext(text: str) -> str:
@@ -155,7 +321,8 @@ def decode_first_frame_to_image(
             "-frames:v", "1", "-update", "1"]
     if quality is not None:
         qscale = _quality_percent_to_ffmpeg_qscale(quality)
-        tail = ["-f", "image2", "-c:v", "mjpeg", "-q:v", str(qscale), "pipe:1"]
+        tail = ["-f", "image2", "-c:v", "mjpeg", "-pix_fmt", "yuvj420p",
+                "-threads", "2", "-q:v", str(qscale), "pipe:1"]
     else:
         tail = ["-f", "image2", "-c:v", "png", "pipe:1"]
 

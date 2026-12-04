@@ -42,6 +42,19 @@ không cần mở app/web iHanoi riêng để xem tình hình giao thông tại 
 13. Entity **điều khiển tỉ lệ nén (`number`)** cho mỗi camera — chỉnh trực tiếp trên
     dashboard/qua automation mà không cần vào Settings > Configure, giá trị đồng bộ hai
     chiều với bước "Tỉ lệ nén ảnh JPEG" trong config/options flow.
+14. **Video snapshot 1–60 giây (mặc định 10 giây, công tắc riêng từng camera mặc định tắt)** — khi
+    bật công tắc của camera nào, nút Update của camera đó lấy cả ảnh và video từ cùng
+    một kết nối WebSocket. Trạng thái công tắc được lưu qua khởi động lại và chỉnh
+    được trên trang thiết bị, dashboard hoặc automation. Mỗi camera lưu một file MP4
+    gần nhất, xem được trong **Media → iHanoi Live Snapshot**, khôi phục sau khi khởi
+    động lại. Lần cập nhật thành công ghi đè clip cũ; nếu video lỗi, vẫn cập nhật ảnh
+    chụp được và giữ clip cũ. Ảnh cập nhật ngay khi giải mã xong, video tiếp tục thu/xử lý
+    nền và có sensor thời điểm cập nhật/trạng thái riêng.
+15. **Thời lượng và độ phân giải video riêng từng camera** — ô nhập thời lượng (tối đa
+    60 giây), lựa chọn giữ nguyên nguồn hoặc giới hạn 3K/2K/Full HD/HD. **FPS cấu hình chung**
+    cho mọi camera: **Source (mặc định), 24, 15, 10, 5 fps**. Giữ nhịp nguồn để tránh
+    đổi tốc độ khi mạng nhận gói dồn/trễ, chỉ thu nhỏ và không phóng to nguồn nhỏ. Nhãn ngày giờ
+    chạy theo video, dùng múi giờ cấu hình trong Home Assistant.
 
 ### Entity được tạo (mỗi camera một Device)
 
@@ -50,8 +63,13 @@ không cần mở app/web iHanoi riêng để xem tình hình giao thông tại 
 | `image.{ten_camera}` | Ảnh | Snapshot mới nhất (JPEG, nén theo tỉ lệ đã cấu hình) chụp được từ live stream của camera, có nhãn thời gian |
 | `image.{ten_camera}_preview` | Ảnh | Bản thu nhỏ 640x360 px của snapshot ở trên, cùng thời điểm chụp |
 | `number.{ten_camera}_quality` | Số (Config) | Tỉ lệ nén JPEG (30-100%) của camera này, chỉnh trực tiếp không cần vào Configure |
-| `button.{ten_camera}_update` | Nút | Chụp lại ảnh ngay lập tức cho camera này (gọi qua automation) |
-| `sensor.{ten_camera}_last_update` | Cảm biến (Diagnostic) | Thời điểm chụp ảnh thành công gần nhất; thuộc tính `last_error` báo lỗi lần chụp gần nhất nếu có |
+| `switch.{ten_camera}_snapshot_video` | Công tắc (Config) | Bật/tắt tạo video riêng cho camera này, mặc định tắt; chỉ áp dụng từ lần cập nhật tiếp theo |
+| `number.{ten_camera}_video_duration` | Ô nhập số (Config) | Thời lượng video 1–60 giây, mặc định 10 giây |
+| `select.{ten_camera}_video_resolution` | Lựa chọn (Config) | Giữ nguyên nguồn (mặc định), 3K, 2K, Full HD hoặc HD; chỉ thu nhỏ nếu nguồn lớn hơn mức chọn |
+| `button.{ten_camera}_update` | Nút | Chụp lại ảnh; nếu bật video thì clip tiếp tục được tạo ở nền sau khi ảnh cập nhật |
+| `sensor.{ten_camera}_last_update` | Cảm biến (Diagnostic) | Thời điểm chụp ảnh thành công gần nhất; `last_error` báo lỗi ảnh; `video_last_updated`, `video_last_error`, `video_media_content_id` cho clip gần nhất |
+| `sensor.{ten_camera}_video_last_update` | Cảm biến thời gian (Diagnostic) | Thời điểm MP4 mới nhất đã tạo và lưu thành công; không đổi khi video lỗi |
+| `sensor.{ten_camera}_video_status` | Cảm biến trạng thái (Diagnostic) | `idle`, `capturing`, `processing`, `ready`, `error` — độc lập với kết quả chụp ảnh |
 | `binary_sensor.{ten_camera}_online` | Cảm biến nhị phân (Diagnostic, Connectivity) | `on` nếu lần chụp gần nhất thành công, `off` nếu camera lỗi/mất kết nối |
 | `button.ihanoi_update_camera_list` | Nút (dùng chung, EntityCategory: Config) | Làm mới bảng camera từ API iHanoi + chụp lại ảnh cho toàn bộ camera đã chọn |
 
@@ -64,6 +82,10 @@ từng camera) bằng cách gọi CLI `ffmpeg` như một subprocess — đây l
 `requirements`. Nếu chạy Home Assistant OS/Supervised, `ffmpeg` thường đã có sẵn; nếu chạy
 Core/venv tự cài, cần đảm bảo `ffmpeg` có trong `PATH` trước khi dùng nút cập nhật ảnh,
 nếu không nút bấm sẽ báo lỗi rõ ràng (`RuntimeError` từ `ffmpeg`) thay vì treo im lặng.
+Nếu bật video, ffmpeg cần có encoder `libx264` để chuyển HEVC thành MP4/H.264 có thể
+phát trong trình duyệt. Công việc chuyển đổi chạy ngoài event loop của Home Assistant.
+Nhãn ngày giờ video dùng `drawtext` và font mang sẵn; nếu ffmpeg thiếu bộ lọc này, clip
+vẫn được tạo và tích hợp ghi log việc bỏ qua nhãn.
 
 ## Cài đặt
 
@@ -92,11 +114,16 @@ Hoặc thêm thủ công:
             └── __init__.py
             └── image.py
             └── button.py
+            └── switch.py
+            └── number.py
+            └── select.py
             └── sensor.py
             └── binary_sensor.py
             └── device.py
             └── api.py
             └── hevc.py
+            └── video.py
+            └── media_source.py
             └── config_flow.py
             └── const.py
             └── manifest.json
@@ -126,11 +153,85 @@ có snapshot đầu tiên — ảnh sẽ trống cho tới khi được chụp l
 được lưu và khôi phục khi Home Assistant khởi động lại; lần tự động pull/chụp tiếp theo
 diễn ra sau khoảng thời gian đã cấu hình.
 
-### Thay đổi danh sách camera / chu kỳ cập nhật / tỉ lệ nén sau khi cài đặt
+### Thay đổi danh sách camera / chu kỳ cập nhật / FPS video / tỉ lệ nén sau khi cài đặt
 
 Vào **Settings → Devices & Services → iHanoi Live Snapshot → Configure** để chỉnh lại
-danh sách camera đồng bộ, chu kỳ tự động làm mới, hoặc tỉ lệ nén JPEG từng camera mà
+danh sách camera đồng bộ, chu kỳ tự động làm mới, FPS video dùng chung hoặc tỉ lệ nén JPEG từng camera mà
 không cần xóa và cài lại integration.
+
+### Xem video snapshot
+
+Mỗi camera có công tắc **Snapshot video** trên trang thiết bị, mặc định **tắt**.
+Bên cạnh công tắc có **Thời lượng video** (ô nhập số nguyên 1–60 giây, mặc định 10 giây)
+và **Độ phân giải video tối đa**:
+
+| Lựa chọn | Giới hạn khung hình |
+|---|---|
+| Nguyên gốc từ nguồn (mặc định) | Giữ kích thước frame mà stream trả về |
+| 3K | 3072×1728 |
+| 2K | 2560×1440 |
+| Full HD | 1920×1080 |
+| HD | 1280×720 |
+
+Giữ tỉ lệ khung hình, không crop hay phóng to; nguồn nhỏ hơn mức chọn giữ nguyên kích
+thước (cạnh lẻ được làm tròn xuống số chẵn để mã hóa H.264).
+
+**Tốc độ khung hình video** là dropdown **dùng chung cho tất cả camera** trong
+**Settings → Devices & Services → iHanoi Live Snapshot → Configure**:
+
+| Lựa chọn | Cách xuất video |
+|---|---|
+| Source (mặc định) | Giữ FPS và nhịp khung hình gốc của từng nguồn |
+| 24 fps / 15 fps / 10 fps / 5 fps | Xuất FPS cố định, giữ tốc độ phát theo thời gian của nguồn |
+
+Tích hợp đọc FPS từ luồng HEVC, thu đủ số khung hình cho thời lượng đã chọn và giữ
+timestamp giải mã. Không ép FPS đầu vào theo tốc độ nhận gói mạng; chỉ dùng thời gian
+nhận làm dự phòng khi nguồn không có thông tin FPS hợp lệ. Mức FPS xuất cụ thể sẽ
+lặp/bỏ khung hình khi cần, không tăng/giảm tốc video. Chọn **Source** để giữ toàn bộ
+chuyển động nguồn; nguồn có ít khung hình hoặc bị thiếu dữ liệu vẫn có thể giật.
+MP4 có chỉ mục ở đầu file (faststart), hỗ trợ phát/tua mà không đợi tải hết clip.
+Nếu nguồn lỗi giải mã hoặc thiếu khung hình tham chiếu, video báo lỗi và giữ clip cũ,
+không lưu clip ngắn/lỗi như một lần cập nhật thành công; ảnh vẫn cập nhật độc lập.
+Nhãn ngày giờ tăng theo thời gian trong clip.
+
+Bật công tắc của camera muốn lấy video rồi bấm **Update** của camera đó. Có thể thêm
+công tắc lên dashboard hoặc gọi `switch.turn_on` / `switch.turn_off` trong automation.
+Bật/tắt công tắc chỉ đổi cấu hình, không tự kết nối hay chụp ngay. Khi cập nhật tự động
+hoặc bấm **Update Camera List**, từng camera cũng dùng trạng thái công tắc riêng.
+Ảnh xuất hiện và nút Update hoàn tất ngay khi ảnh đã giải mã/lưu xong. Video tiếp tục
+thu đủ thời lượng đã chọn rồi chuyển đổi/lưu MP4 ở nền. Bấm Update khi camera đang tạo
+clip dùng chung lượt chụp hiện tại, không xếp thêm clip hoặc mở thêm kết nối.
+Sau khi hoàn tất, mở **Media → iHanoi Live Snapshot** và chọn camera để phát clip.
+Mở Media chỉ đọc cache, không kết nối lại camera. Clip không có âm thanh.
+
+Sensor **Lần cập nhật video gần nhất** (`video_last_update`) chỉ thay đổi sau khi MP4
+mới được lưu thành công. Thuộc tính `media_content_id` dùng trong automation, dạng
+`media-source://ihanoi_live_snapshot/<entry_id>/<camera_id>`; `last_error` báo lỗi video,
+`capture_started_at` là thời điểm bắt đầu lượt tạo video gần nhất, `duration` và
+`resolution` là cấu hình của clip đang lưu, `frame_rate` là FPS của clip đó (có thể
+là số thập phân đối với nguồn FPS phân số). Đổi cấu hình FPS không sửa thông tin clip
+cũ; giá trị chỉ cập nhật sau khi lưu clip mới thành công.
+Sensor **Trạng thái video** (`video_status`) lần lượt báo **Đang thu video** → **Đang xử
+lý** → **Sẵn sàng**, hoặc **Lỗi**. Khởi động lại sẽ khôi phục clip/thời điểm cập nhật,
+không khôi phục trạng thái đang thu/xử lý của lượt đã dừng.
+Sensor Last Update và trạng thái online vẫn theo ảnh; các thuộc tính video cũ trên
+Last Update được giữ để các automation đang dùng tiếp tục hoạt động.
+
+File MP4 nằm trong `.storage/ihanoi_live_snapshot/<entry_id>/`, mỗi camera một file,
+được thay thế sau mỗi lần tạo video thành công; ảnh tiếp tục dùng cache hiện có.
+Các thay đổi công tắc/thời lượng/độ phân giải được lưu qua khởi động lại và áp dụng từ
+lần cập nhật tiếp theo. Tắt công tắc sẽ giữ clip gần nhất. Bỏ chọn/xóa camera sẽ dừng
+lượt chụp đang chạy và xóa clip của camera đó; xóa tích hợp sẽ xóa toàn bộ cache. Video được phục
+vụ qua xác thực của Home Assistant.
+
+## Kiểm thử khi phát triển
+
+Sau khi cài các thư viện trong `requirements.txt`, chạy `python3 -m unittest discover -s tests -v`.
+Bài kiểm thử chuyển đổi thực tế cần cả `ffmpeg` (có `libx265` và `libx264`) và `ffprobe`;
+nó tạo luồng HEVC mẫu và kiểm tra FPS nguồn/FPS phân số, các mức 24/15/10/5 fps,
+timestamp đều, thứ tự B-frame, thời lượng, MP4 faststart, giới hạn kích thước, nhãn thời
+gian chạy và khả năng giải mã toàn bộ. Các kiểm thử bất đồng bộ kiểm tra ảnh xuất hiện
+trước video, trạng thái/thời điểm video riêng, giữ cache khi lỗi và hủy tác vụ khi xóa.
 
 [hacs]: https://github.com/custom-components/hacs
 [hacs-badge]: https://img.shields.io/badge/HACS-custom-0468BF.svg?style=for-the-badge

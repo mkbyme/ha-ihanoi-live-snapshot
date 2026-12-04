@@ -1,11 +1,8 @@
-"""Sensor entities: the timestamp of the last successful snapshot per camera, and a
-camera-location sensor meant for Lovelace map cards.
+"""Image/video timestamps, video progress and camera locations.
 
-Like the image entity there's no polling -- both entities re-render only when the paired
-button (button.py) triggers a capture, which pushes a per-camera dispatcher signal here. On
-a failed capture the "Last Update" timestamp stays put (the image entity keeps its last
-good frame); the failure reason is exposed on the `last_error` attribute so automations can
-still detect a camera that's down.
+Entities receive per-camera dispatcher updates without polling. Image timestamps change
+when an image is captured; video timestamps change only after a new MP4 is saved. A failed
+capture keeps the previous timestamp and exposes its reason in the corresponding sensor.
 """
 from __future__ import annotations
 
@@ -25,7 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, SIGNAL_CAMERA_UPDATED
+from .const import DOMAIN, SIGNAL_CAMERA_UPDATED, VIDEO_STATUSES
 from .device import IhanoiSnapshotAccount
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,13 +31,15 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """One 'Last Update' sensor and one location sensor per selected camera."""
+    """Image timestamp/location and independent video timestamp/status per camera."""
     account: IhanoiSnapshotAccount = hass.data[DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = []
     for camera_id in account.camera_ids:
         entities.append(IhanoiLastUpdateSensor(account, camera_id))
         entities.append(IhanoiCameraLocationSensor(account, camera_id))
+        entities.append(IhanoiVideoLastUpdateSensor(account, camera_id))
+        entities.append(IhanoiVideoStatusSensor(account, camera_id))
     async_add_entities(entities)
 
 
@@ -75,7 +74,16 @@ class IhanoiLastUpdateSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, str | None]:
-        return {"last_error": self._account.snapshots[self._camera_id].last_error}
+        snapshot = self._account.snapshots[self._camera_id]
+        return {
+            "last_error": snapshot.last_error,
+            "video_last_updated": snapshot.video_last_updated.isoformat() if snapshot.video_last_updated else None,
+            "video_last_error": snapshot.video_last_error,
+            "video_media_content_id": (
+                f"media-source://{DOMAIN}/{self._account.entry_id}/{self._camera_id}"
+                if snapshot.video_last_updated else None
+            ),
+        }
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -155,3 +163,84 @@ class IhanoiCameraLocationSensor(SensorEntity):
     @callback
     def _handle_camera_updated(self) -> None:
         self.async_write_ha_state()
+
+
+class IhanoiVideoSensor(SensorEntity):
+    """Shared push updates for independent video state and completion timestamps."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, account: IhanoiSnapshotAccount, camera_id: str, key: str) -> None:
+        self._account = account
+        self._camera_id = camera_id
+        self._attr_unique_id = f"{camera_id}_{key}".lower()
+        self.entity_id = f"{ENTITY_DOMAIN}.{camera_id}_{key}".lower()
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return self._account.device_info(self._camera_id)
+
+    @property
+    def available(self) -> bool:
+        return self._camera_id in self._account.cameras
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, f"{SIGNAL_CAMERA_UPDATED}_{self._camera_id}", self._handle_camera_updated,
+        ))
+
+    @callback
+    def _handle_camera_updated(self) -> None:
+        self.async_write_ha_state()
+
+
+class IhanoiVideoLastUpdateSensor(IhanoiVideoSensor):
+    """Time the latest successful MP4 finished encoding and reached its cache."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_translation_key = "video_last_update"
+
+    def __init__(self, account: IhanoiSnapshotAccount, camera_id: str) -> None:
+        super().__init__(account, camera_id, "video_last_update")
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self._account.snapshots[self._camera_id].video_last_updated
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | int | float | None]:
+        snapshot = self._account.snapshots[self._camera_id]
+        return {
+            "last_error": snapshot.video_last_error,
+            "capture_started_at": snapshot.video_capture_started_at.isoformat() if snapshot.video_capture_started_at else None,
+            "duration": snapshot.video_duration,
+            "resolution": snapshot.video_resolution,
+            "frame_rate": snapshot.video_frame_rate if snapshot.video_last_updated else None,
+            "media_content_id": (
+                f"media-source://{DOMAIN}/{self._account.entry_id}/{self._camera_id}"
+                if snapshot.video_last_updated else None
+            ),
+        }
+
+
+class IhanoiVideoStatusSensor(IhanoiVideoSensor):
+    """Progress of video collection/encoding, independently of the image result."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_translation_key = "video_status"
+    _attr_options = VIDEO_STATUSES
+
+    def __init__(self, account: IhanoiSnapshotAccount, camera_id: str) -> None:
+        super().__init__(account, camera_id, "video_status")
+
+    @property
+    def native_value(self) -> str:
+        return self._account.snapshots[self._camera_id].video_status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        snapshot = self._account.snapshots[self._camera_id]
+        return {"last_error": snapshot.video_last_error}

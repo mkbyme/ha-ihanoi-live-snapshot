@@ -1,6 +1,6 @@
 """Config flow for iHanoi Live Snapshot.
 
-Single-step: pick which cameras to add from a dropdown built off the bundled
+First step: pick which cameras to add from a dropdown built off the bundled
 ihanoi_camera.json (no login/API call needed for this step -- the file "đã mang đi sẵn").
 `manifest.json`'s `single_config_entry` means only one entry ever exists; the options
 flow below is how the selected-camera list changes after setup.
@@ -21,15 +21,22 @@ from homeassistant.helpers import selector
 from . import api
 from .const import (
     CAMERA_LIST_FILENAME,
+    CONF_CAMERA_LOAD_VIDEO,
     CONF_CAMERA_QUALITY,
+    CONF_CAMERA_VIDEO_DURATION,
+    CONF_CAMERA_VIDEO_RESOLUTION,
     CONF_CAMERAS,
     CONF_UPDATE_INTERVAL,
+    CONF_VIDEO_FRAME_RATE,
     DEFAULT_JPEG_QUALITY,
+    DEFAULT_LOAD_VIDEO,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
+    DEFAULT_VIDEO_FRAME_RATE,
     DOMAIN,
     MAX_JPEG_QUALITY,
     MIN_JPEG_QUALITY,
     UPDATE_INTERVAL_OPTIONS,
+    VIDEO_FRAME_RATE_OPTIONS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,6 +50,14 @@ _UPDATE_INTERVAL_SELECTOR = selector.SelectSelector(
         options=[str(minutes) for minutes in UPDATE_INTERVAL_OPTIONS],
         mode=selector.SelectSelectorMode.DROPDOWN,
         custom_value=True,
+    )
+)
+
+_VIDEO_FRAME_RATE_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=VIDEO_FRAME_RATE_OPTIONS,
+        mode=selector.SelectSelectorMode.DROPDOWN,
+        translation_key="video_frame_rate",
     )
 )
 
@@ -137,6 +152,13 @@ def _parse_update_interval(raw: str, errors: dict[str, str]) -> int:
     return minutes
 
 
+def _parse_video_frame_rate(raw: str, errors: dict[str, str]) -> str:
+    if raw not in VIDEO_FRAME_RATE_OPTIONS:
+        errors["base"] = "invalid_video_frame_rate"
+        return DEFAULT_VIDEO_FRAME_RATE
+    return raw
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle config flow for iHanoi Live Snapshot."""
 
@@ -147,6 +169,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._cameras: dict[str, dict[str, Any]] = {}
         self._selected_cameras: list[str] = []
         self._update_interval: int = DEFAULT_UPDATE_INTERVAL_MINUTES
+        self._video_frame_rate = DEFAULT_VIDEO_FRAME_RATE
 
     @staticmethod
     @callback
@@ -166,11 +189,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             cameras = user_input[CONF_CAMERAS]
             update_interval = _parse_update_interval(user_input[CONF_UPDATE_INTERVAL], self._errors)
+            video_frame_rate = _parse_video_frame_rate(
+                user_input.get(CONF_VIDEO_FRAME_RATE, DEFAULT_VIDEO_FRAME_RATE), self._errors
+            )
             if not cameras:
                 self._errors["base"] = "no_cameras_selected"
             elif not self._errors:
                 self._selected_cameras = cameras
                 self._update_interval = update_interval
+                self._video_frame_rate = video_frame_rate
                 return await self.async_step_quality()
 
         return self.async_show_form(
@@ -181,6 +208,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_UPDATE_INTERVAL, default=str(DEFAULT_UPDATE_INTERVAL_MINUTES)
                     ): _UPDATE_INTERVAL_SELECTOR,
+                    vol.Required(
+                        CONF_VIDEO_FRAME_RATE, default=DEFAULT_VIDEO_FRAME_RATE
+                    ): _VIDEO_FRAME_RATE_SELECTOR,
                 }
             ),
             errors=self._errors,
@@ -202,6 +232,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     data={
                         CONF_CAMERAS: self._selected_cameras,
                         CONF_UPDATE_INTERVAL: self._update_interval,
+                        CONF_VIDEO_FRAME_RATE: self._video_frame_rate,
                         CONF_CAMERA_QUALITY: quality,
                     },
                 )
@@ -226,6 +257,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         self._cameras: dict[str, dict[str, Any]] = {}
         self._selected_cameras: list[str] = []
         self._update_interval: int = DEFAULT_UPDATE_INTERVAL_MINUTES
+        self._video_frame_rate = DEFAULT_VIDEO_FRAME_RATE
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -247,15 +279,23 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             CONF_UPDATE_INTERVAL,
             self._config_entry.data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL_MINUTES),
         )
+        current_frame_rate = self._config_entry.options.get(
+            CONF_VIDEO_FRAME_RATE,
+            self._config_entry.data.get(CONF_VIDEO_FRAME_RATE, DEFAULT_VIDEO_FRAME_RATE),
+        )
 
         if user_input is not None:
             selected = user_input[CONF_CAMERAS]
             update_interval = _parse_update_interval(user_input[CONF_UPDATE_INTERVAL], self._errors)
+            video_frame_rate = _parse_video_frame_rate(
+                user_input.get(CONF_VIDEO_FRAME_RATE, current_frame_rate), self._errors
+            )
             if not selected:
                 self._errors["base"] = "no_cameras_selected"
             elif not self._errors:
                 self._selected_cameras = selected
                 self._update_interval = update_interval
+                self._video_frame_rate = video_frame_rate
                 return await self.async_step_quality()
 
         return self.async_show_form(
@@ -266,6 +306,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(
                         CONF_UPDATE_INTERVAL, default=str(current_interval)
                     ): _UPDATE_INTERVAL_SELECTOR,
+                    vol.Required(
+                        CONF_VIDEO_FRAME_RATE, default=current_frame_rate
+                    ): _VIDEO_FRAME_RATE_SELECTOR,
                 }
             ),
             errors=self._errors,
@@ -285,12 +328,33 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             quality = _parse_camera_quality(self._selected_cameras, user_input, self._errors)
             if not self._errors:
+                # Keep the switches' latest values when saving camera/quality options,
+                # and discard settings for cameras that were deselected.
+                current_video = self._config_entry.options.get(
+                    CONF_CAMERA_LOAD_VIDEO,
+                    self._config_entry.data.get(CONF_CAMERA_LOAD_VIDEO, {}),
+                )
+                video_settings = {}
+                for key in (CONF_CAMERA_VIDEO_DURATION, CONF_CAMERA_VIDEO_RESOLUTION):
+                    current = self._config_entry.options.get(
+                        key, self._config_entry.data.get(key, {})
+                    )
+                    video_settings[key] = {
+                        camera_id: current[camera_id]
+                        for camera_id in self._selected_cameras if camera_id in current
+                    }
                 return self.async_create_entry(
                     title="",
                     data={
                         CONF_CAMERAS: self._selected_cameras,
                         CONF_UPDATE_INTERVAL: self._update_interval,
+                        CONF_VIDEO_FRAME_RATE: self._video_frame_rate,
                         CONF_CAMERA_QUALITY: quality,
+                        **video_settings,
+                        CONF_CAMERA_LOAD_VIDEO: {
+                            camera_id: current_video.get(camera_id, DEFAULT_LOAD_VIDEO)
+                            for camera_id in self._selected_cameras
+                        },
                     },
                 )
 

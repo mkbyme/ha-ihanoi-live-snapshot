@@ -3,17 +3,30 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_CAMERA_LOAD_VIDEO,
     CONF_CAMERA_QUALITY,
+    CONF_CAMERA_VIDEO_DURATION,
+    CONF_CAMERA_VIDEO_RESOLUTION,
     CONF_CAMERAS,
     CONF_UPDATE_INTERVAL,
+    CONF_VIDEO_FRAME_RATE,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
+    DEFAULT_VIDEO_FRAME_RATE,
     DOMAIN,
 )
 from .device import IhanoiSnapshotAccount, async_remove_persisted_snapshots
+from .video import IhanoiSnapshotVideoView
 
-PLATFORMS = ["image", "button", "sensor", "binary_sensor", "number"]
+PLATFORMS = ["image", "button", "sensor", "binary_sensor", "number", "switch", "select"]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the playback view once, including across config-entry reloads."""
+    hass.http.register_view(IhanoiSnapshotVideoView(hass))
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -26,6 +39,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         dataset[CONF_CAMERAS],
         dataset.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL_MINUTES),
         dataset.get(CONF_CAMERA_QUALITY, {}),
+        dataset.get(CONF_CAMERA_LOAD_VIDEO, {}),
+        dataset.get(CONF_CAMERA_VIDEO_DURATION, {}),
+        dataset.get(CONF_CAMERA_VIDEO_RESOLUTION, {}),
+        config_entry=entry,
+        video_frame_rate=dataset.get(CONF_VIDEO_FRAME_RATE, DEFAULT_VIDEO_FRAME_RATE),
     )
     await account.async_load_persisted_snapshots()
     await account.async_load_camera_list()
@@ -42,7 +60,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
+        account = hass.data[DOMAIN].pop(entry.entry_id)
+        await account.async_shutdown()
     return unload_ok
 
 
@@ -51,9 +70,9 @@ async def async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None
     correctly (see the toanthang_gps sibling integration for why calling
     async_setup_entry/async_unload_entry directly instead is wrong).
 
-    Skipped for a quality-number-entity-triggered options write: device.py's
-    IhanoiSnapshotAccount.async_set_camera_quality already applies that change in memory
-    before persisting it, so tearing down and rebuilding every platform just to pick up a
+    Skipped for a camera number/switch/select options write: device.py's
+    IhanoiSnapshotAccount already applies those changes in memory
+    before persisting them, so tearing down and rebuilding every platform just to pick up a
     value that's already live would only add a visible flicker/delay for no benefit. A
     camera-selection/interval change from the config/options flow still reloads normally."""
     account = hass.data.get(DOMAIN, {}).get(entry.entry_id)
