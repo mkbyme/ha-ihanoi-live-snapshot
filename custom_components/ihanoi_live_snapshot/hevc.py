@@ -161,6 +161,107 @@ class VideoCollector:
         return self.source_frame_rate or self.frame_count / self.elapsed
 
 
+class AccessUnit:
+    """One complete Annex-B picture; ``keyframe`` means a decoder can start here."""
+
+    __slots__ = ("data", "keyframe")
+
+    def __init__(self, data: bytes, keyframe: bool) -> None:
+        self.data = data
+        self.keyframe = keyframe
+
+
+# NAL types that may only appear before the first slice of a new picture.
+_AU_LEADING_TYPES = {NAL_VPS, NAL_SPS, NAL_PPS, 35, 39} | set(range(41, 45))
+
+
+class AccessUnitAssembler:
+    """Group the live stream's NAL units into complete pictures for paced playback.
+
+    Starts at the first VPS so the first emitted picture carries its parameter sets.
+    A picture is emitted once the next one begins (a leading NAL or a slice with
+    first_slice_segment_in_pic_flag after a slice), so output lags input by one frame.
+    Call ``reset()`` after a reconnect: the next connection starts a fresh GOP.
+    """
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._nals: list[bytes] = []
+        self._started = False
+        self._has_slice = False
+        self._has_vps = False
+        self._irap = False
+
+    def feed(self, message: bytes) -> list[AccessUnit]:
+        if (parsed := _parse_nal(message)) is None:
+            return []
+        nal_type, nal = parsed
+        if not self._started:
+            if nal_type != NAL_VPS:
+                return []
+            self._started = True
+        is_slice = nal_type <= 31
+        first_slice = is_slice and len(nal) >= 3 and bool(nal[2] & 0x80)
+        out = []
+        if self._has_slice and (nal_type in _AU_LEADING_TYPES or first_slice):
+            out.append(AccessUnit(build_annexb(self._nals), self._has_vps and self._irap))
+            self._nals = []
+            self._has_slice = self._has_vps = self._irap = False
+        self._nals.append(nal)
+        if nal_type == NAL_VPS:
+            self._has_vps = True
+        if is_slice:
+            self._has_slice = True
+            # 16-23 are IRAP pictures (BLA/IDR/CRA): decodable without earlier frames.
+            self._irap = self._irap or 16 <= nal_type <= 23
+        return out
+
+
+def build_live_ffmpeg_args(
+    frame_rate: float, transcode: bool, size: tuple[int, int] | None = None
+) -> list[str]:
+    """ffmpeg arguments turning paced Annex-B HEVC on stdin into MPEG-TS on stdout.
+
+    Input timestamps come from the native frame rate rather than arrival time, so the
+    jitter buffer's pacing never distorts motion. ``transcode`` re-encodes to H.264,
+    which every browser and WebRTC client can play; otherwise HEVC is copied as-is
+    (low CPU, but only HEVC-capable clients can play it). ``size`` only applies when
+    transcoding and never upscales.
+
+    The raw HEVC demuxer has no timestamps of its own; ffmpeg derives them from
+    ``-framerate`` in decode order. That is exact for transcoding, but stream copy only
+    works for streams without B-frames (typical for surveillance cameras) -- with
+    B-frames the MPEG-TS muxer rejects the packets and the stream fails. Don't add
+    ``-fflags nobuffer``: it makes the HEVC decoder drop reference pictures.
+    """
+    args = [
+        "ffmpeg", "-hide_banner", "-nostdin", "-v", "error",
+        "-fflags", "+genpts", "-probesize", "5000000", "-analyzeduration", "1000000",
+        "-framerate", f"{frame_rate:.9f}", "-f", "hevc", "-i", "pipe:0", "-an",
+    ]
+    if transcode:
+        scale = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        if size is not None:
+            width, height = size
+            scale = (
+                f"scale=w='min(iw,{width})':h='min(ih,{height})'"
+                ":force_original_aspect_ratio=decrease:force_divisible_by=2"
+            )
+        gop = str(max(1, round(frame_rate * 2)))
+        args += [
+            "-vf", scale, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-crf", "26", "-g", gop, "-keyint_min", gop, "-pix_fmt", "yuv420p",
+        ]
+    else:
+        args += ["-c:v", "copy"]
+    return args + [
+        "-fps_mode", "passthrough", "-f", "mpegts", "-mpegts_flags", "+resend_headers",
+        "-muxdelay", "0", "-flush_packets", "1", "pipe:1",
+    ]
+
+
 def detect_frame_rate(annexb_bytes: bytes) -> float | None:
     """Read the decoder's exact native frame rate, including fractional rates.
 

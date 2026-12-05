@@ -7,11 +7,17 @@
         "data": {
           "cameras": "Camera",
           "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)",
-          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)"
+          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)",
+          "live_buffer_seconds": "Bộ đệm xem trực tiếp (giây, tất cả camera)",
+          "live_codec": "Định dạng luồng xem trực tiếp",
+          "live_resolution": "Độ phân giải xem trực tiếp tối đa"
         },
         "data_description": {
           "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'.",
-          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát."
+          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát.",
+          "live_buffer_seconds": "Thực thể camera phát chậm hơn nguồn đúng khoảng này để mạng chập chờn không làm hình bị giật. Lớn hơn = ổn định hơn nhưng trễ hơn.",
+          "live_codec": "H.264 chuyển mã để xem được trên mọi trình duyệt và WebRTC (tốn CPU khi đang xem). HEVC giữ nguyên luồng gốc (gần như không tốn CPU) nhưng chỉ phát được trên trình duyệt/thiết bị hỗ trợ HEVC.",
+          "live_resolution": "Chỉ áp dụng khi chuyển mã H.264; camera nhỏ hơn giữ nguyên kích thước. Giảm xuống nếu máy chủ yếu."
         }
       },
       "quality": {
@@ -23,7 +29,10 @@
       "no_cameras_selected": "Vui lòng chọn ít nhất một camera.",
       "invalid_update_interval": "Chu kỳ cập nhật phải là một số nguyên không âm (phút).",
       "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100.",
-      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps."
+      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps.",
+      "invalid_live_buffer": "Bộ đệm xem trực tiếp phải từ 3 đến 10 giây.",
+      "invalid_live_codec": "Chọn H.264 hoặc HEVC.",
+      "invalid_live_resolution": "Độ phân giải xem trực tiếp không hợp lệ."
     },
     "abort": {
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
@@ -36,11 +45,17 @@
         "data": {
           "cameras": "Camera",
           "update_interval_minutes": "Chu kỳ tự động cập nhật danh sách camera (phút)",
-          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)"
+          "video_frame_rate": "Tốc độ khung hình video (tất cả camera)",
+          "live_buffer_seconds": "Bộ đệm xem trực tiếp (giây, tất cả camera)",
+          "live_codec": "Định dạng luồng xem trực tiếp",
+          "live_resolution": "Độ phân giải xem trực tiếp tối đa"
         },
         "data_description": {
           "update_interval_minutes": "Danh sách camera chứa wss_url có thời hạn sử dụng; đặt 0 để tắt tự động cập nhật và chỉ dùng nút 'Update Camera List'.",
-          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát."
+          "video_frame_rate": "Áp dụng chung cho mọi camera. Source giữ nhịp khung hình gốc; chọn FPS cụ thể chỉ đổi số khung hình, không đổi tốc độ phát.",
+          "live_buffer_seconds": "Thực thể camera phát chậm hơn nguồn đúng khoảng này để mạng chập chờn không làm hình bị giật. Lớn hơn = ổn định hơn nhưng trễ hơn.",
+          "live_codec": "H.264 chuyển mã để xem được trên mọi trình duyệt và WebRTC (tốn CPU khi đang xem). HEVC giữ nguyên luồng gốc (gần như không tốn CPU) nhưng chỉ phát được trên trình duyệt/thiết bị hỗ trợ HEVC.",
+          "live_resolution": "Chỉ áp dụng khi chuyển mã H.264; camera nhỏ hơn giữ nguyên kích thước. Giảm xuống nếu máy chủ yếu."
         }
       },
       "quality": {
@@ -52,7 +67,10 @@
       "no_cameras_selected": "Vui lòng chọn ít nhất một camera.",
       "invalid_update_interval": "Chu kỳ cập nhật phải là một số nguyên không âm (phút).",
       "invalid_jpeg_quality": "Tỉ lệ nén JPEG phải là số nguyên từ 30 đến 100.",
-      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps."
+      "invalid_video_frame_rate": "Chọn Source, 24, 15, 10 hoặc 5 fps.",
+      "invalid_live_buffer": "Bộ đệm xem trực tiếp phải từ 3 đến 10 giây.",
+      "invalid_live_codec": "Chọn H.264 hoặc HEVC.",
+      "invalid_live_resolution": "Độ phân giải xem trực tiếp không hợp lệ."
     }
   },
   "entity": {
@@ -92,6 +110,11 @@
           "error": "Lỗi"
         }
       }
+    },
+    "camera": {
+      "live": {
+        "name": "Trực tiếp"
+      }
     }
   },
   "selector": {
@@ -102,6 +125,21 @@
         "15": "15 fps",
         "10": "10 fps",
         "5": "5 fps"
+      }
+    },
+    "live_codec": {
+      "options": {
+        "h264": "H.264 (chuyển mã, tương thích mọi nơi)",
+        "hevc": "HEVC (giữ nguyên nguồn, ít tốn CPU)"
+      }
+    },
+    "live_resolution": {
+      "options": {
+        "source": "Nguyên gốc từ nguồn",
+        "3k": "3K (3072×1728)",
+        "2k": "2K (2560×1440)",
+        "full_hd": "Full HD (1920×1080)",
+        "hd": "HD (1280×720)"
       }
     }
   }

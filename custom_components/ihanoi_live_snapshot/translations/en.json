@@ -7,11 +7,17 @@
         "data": {
           "cameras": "Cameras",
           "update_interval_minutes": "Camera list auto-refresh interval (minutes)",
-          "video_frame_rate": "Video frame rate (all cameras)"
+          "video_frame_rate": "Video frame rate (all cameras)",
+          "live_buffer_seconds": "Live view buffer (seconds, all cameras)",
+          "live_codec": "Live stream format",
+          "live_resolution": "Maximum live resolution"
         },
         "data_description": {
           "update_interval_minutes": "The camera list's wss_url session tokens expire; set to 0 to disable auto-refresh and rely only on the 'Update Camera List' button.",
-          "video_frame_rate": "Shared by every camera. Source preserves native stream timing; selecting an FPS resamples frames without changing playback speed."
+          "video_frame_rate": "Shared by every camera. Source preserves native stream timing; selecting an FPS resamples frames without changing playback speed.",
+          "live_buffer_seconds": "Camera entities play this far behind the source so network hiccups don't make the picture stutter. Larger = smoother but more delay.",
+          "live_codec": "H.264 transcodes so every browser and WebRTC client can play it (uses CPU while watched). HEVC passes the source through (almost no CPU) but only plays on HEVC-capable browsers/devices.",
+          "live_resolution": "Only applies to H.264 transcoding; smaller cameras keep their size. Lower it on a weak host."
         }
       },
       "quality": {
@@ -23,7 +29,10 @@
       "no_cameras_selected": "Please select at least one camera.",
       "invalid_update_interval": "Update interval must be a non-negative whole number of minutes.",
       "invalid_jpeg_quality": "JPEG quality must be a whole number between 30 and 100.",
-      "invalid_video_frame_rate": "Choose Source, 24, 15, 10 or 5 fps."
+      "invalid_video_frame_rate": "Choose Source, 24, 15, 10 or 5 fps.",
+      "invalid_live_buffer": "Live view buffer must be between 3 and 10 seconds.",
+      "invalid_live_codec": "Choose H.264 or HEVC.",
+      "invalid_live_resolution": "Invalid live resolution."
     },
     "abort": {
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
@@ -36,11 +45,17 @@
         "data": {
           "cameras": "Cameras",
           "update_interval_minutes": "Camera list auto-refresh interval (minutes)",
-          "video_frame_rate": "Video frame rate (all cameras)"
+          "video_frame_rate": "Video frame rate (all cameras)",
+          "live_buffer_seconds": "Live view buffer (seconds, all cameras)",
+          "live_codec": "Live stream format",
+          "live_resolution": "Maximum live resolution"
         },
         "data_description": {
           "update_interval_minutes": "The camera list's wss_url session tokens expire; set to 0 to disable auto-refresh and rely only on the 'Update Camera List' button.",
-          "video_frame_rate": "Shared by every camera. Source preserves native stream timing; selecting an FPS resamples frames without changing playback speed."
+          "video_frame_rate": "Shared by every camera. Source preserves native stream timing; selecting an FPS resamples frames without changing playback speed.",
+          "live_buffer_seconds": "Camera entities play this far behind the source so network hiccups don't make the picture stutter. Larger = smoother but more delay.",
+          "live_codec": "H.264 transcodes so every browser and WebRTC client can play it (uses CPU while watched). HEVC passes the source through (almost no CPU) but only plays on HEVC-capable browsers/devices.",
+          "live_resolution": "Only applies to H.264 transcoding; smaller cameras keep their size. Lower it on a weak host."
         }
       },
       "quality": {
@@ -52,7 +67,10 @@
       "no_cameras_selected": "Please select at least one camera.",
       "invalid_update_interval": "Update interval must be a non-negative whole number of minutes.",
       "invalid_jpeg_quality": "JPEG quality must be a whole number between 30 and 100.",
-      "invalid_video_frame_rate": "Choose Source, 24, 15, 10 or 5 fps."
+      "invalid_video_frame_rate": "Choose Source, 24, 15, 10 or 5 fps.",
+      "invalid_live_buffer": "Live view buffer must be between 3 and 10 seconds.",
+      "invalid_live_codec": "Choose H.264 or HEVC.",
+      "invalid_live_resolution": "Invalid live resolution."
     }
   },
   "entity": {
@@ -92,6 +110,11 @@
           "error": "Error"
         }
       }
+    },
+    "camera": {
+      "live": {
+        "name": "Live"
+      }
     }
   },
   "selector": {
@@ -102,6 +125,21 @@
         "15": "15 fps",
         "10": "10 fps",
         "5": "5 fps"
+      }
+    },
+    "live_codec": {
+      "options": {
+        "h264": "H.264 (transcoded, plays everywhere)",
+        "hevc": "HEVC (source passthrough, low CPU)"
+      }
+    },
+    "live_resolution": {
+      "options": {
+        "source": "Original source",
+        "3k": "3K (3072×1728)",
+        "2k": "2K (2560×1440)",
+        "full_hd": "Full HD (1920×1080)",
+        "hd": "HD (1280×720)"
       }
     }
   }

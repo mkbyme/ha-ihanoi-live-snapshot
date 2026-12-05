@@ -38,18 +38,25 @@ from .const import (
     CONF_DEVICE_MANUFACTURER,
     CONF_DEVICE_MODEL,
     DEFAULT_JPEG_QUALITY,
+    DEFAULT_LIVE_BUFFER_SECONDS,
+    DEFAULT_LIVE_CODEC,
+    DEFAULT_LIVE_RESOLUTION,
     DEFAULT_LOAD_VIDEO,
     DEFAULT_VIDEO_DURATION_SECONDS,
     DEFAULT_VIDEO_RESOLUTION,
     DEFAULT_VIDEO_FRAME_RATE,
     DOMAIN,
+    LIVE_CODEC_OPTIONS,
+    MAX_LIVE_BUFFER_SECONDS,
     MAX_NAME_LENGTH,
     MAX_VIDEO_DURATION_SECONDS,
+    MIN_LIVE_BUFFER_SECONDS,
     MIN_VIDEO_DURATION_SECONDS,
     SIGNAL_CAMERA_UPDATED,
     VIDEO_RESOLUTIONS,
     VIDEO_FRAME_RATE_OPTIONS,
 )
+from .live import LiveStreamManager
 from .video import cached_video_path, prune_cached_videos, save_cached_video, video_cache_directory
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,6 +150,9 @@ class IhanoiSnapshotAccount:
         camera_video_resolution: dict[str, str] | None = None,
         config_entry: ConfigEntry | None = None,
         video_frame_rate: str = DEFAULT_VIDEO_FRAME_RATE,
+        live_buffer_seconds: float = DEFAULT_LIVE_BUFFER_SECONDS,
+        live_codec: str = DEFAULT_LIVE_CODEC,
+        live_resolution: str = DEFAULT_LIVE_RESOLUTION,
     ) -> None:
         self.hass = hass
         self.entry_id = entry_id
@@ -170,6 +180,17 @@ class IhanoiSnapshotAccount:
         self.coordinator: DataUpdateCoordinator[None] | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_snapshots")
         self._pending_reload_suppressions = 0
+        try:
+            buffer_seconds = float(live_buffer_seconds)
+        except (TypeError, ValueError):
+            buffer_seconds = DEFAULT_LIVE_BUFFER_SECONDS
+        self.live = LiveStreamManager(
+            hass,
+            self,
+            max(MIN_LIVE_BUFFER_SECONDS, min(MAX_LIVE_BUFFER_SECONDS, buffer_seconds)),
+            live_codec if live_codec in LIVE_CODEC_OPTIONS else DEFAULT_LIVE_CODEC,
+            live_resolution if live_resolution in VIDEO_RESOLUTIONS else DEFAULT_LIVE_RESOLUTION,
+        )
 
     async def async_load_camera_list(self) -> None:
         self.cameras = await self.hass.async_add_executor_job(
@@ -428,7 +449,8 @@ class IhanoiSnapshotAccount:
                 result.cancel()
 
     async def async_shutdown(self) -> None:
-        """Stop capture callbacks before unloading the account or removing its cache."""
+        """Stop live streams and capture callbacks before unloading or removing the cache."""
+        await self.live.async_shutdown()
         await asyncio.gather(*(self._async_cancel_capture(cid) for cid in list(self._capture_tasks)))
 
     def camera_quality(self, camera_id: str) -> int:
@@ -496,6 +518,7 @@ class IhanoiSnapshotAccount:
         once it's no longer selected, async_refresh_camera_list also stops carrying it
         over when it's missing from the live API."""
         await self._async_cancel_capture(camera_id)
+        await self.live.async_stop(camera_id)
         self.snapshots.pop(camera_id, None)
         await self.hass.async_add_executor_job(
             cached_video_path(self.hass, self.entry_id, camera_id).unlink, True

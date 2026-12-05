@@ -27,6 +27,23 @@ VIDEO_FRAME_RATE_OPTIONS = ["source", "24", "15", "10", "5"]
 VIDEO_STATUSES = ["idle", "capturing", "processing", "ready", "error"]
 MAX_VIDEO_BYTES = 64 * 1024 * 1024
 
+# Live camera entities (camera.py/live.py), shared by all cameras. The jitter buffer
+# delays playback behind the source so short network stalls or bursts don't stutter.
+CONF_LIVE_BUFFER = "live_buffer_seconds"
+DEFAULT_LIVE_BUFFER_SECONDS = 5
+MIN_LIVE_BUFFER_SECONDS = 3
+MAX_LIVE_BUFFER_SECONDS = 10
+# "h264" transcodes for universal browser/WebRTC playback; "hevc" copies the source.
+CONF_LIVE_CODEC = "live_codec"
+DEFAULT_LIVE_CODEC = "h264"
+LIVE_CODEC_OPTIONS = ["h264", "hevc"]
+# Maximum transcoded size (keys of VIDEO_RESOLUTIONS); smaller sources keep their size.
+CONF_LIVE_RESOLUTION = "live_resolution"
+DEFAULT_LIVE_RESOLUTION = "full_hd"
+# Keep the source connection warm briefly so a player reconnect doesn't restart buffering.
+LIVE_IDLE_TIMEOUT = 15  # seconds
+MAX_LIVE_BUFFER_BYTES = 64 * 1024 * 1024
+
 # Per-camera JPEG compression quality, keyed by camera_id (dict of camera_id -> int).
 # Used both for the full-size snapshot and the preview thumbnail below, so there's one
 # knob per camera instead of two -- see device.py's IhanoiSnapshotAccount.camera_quality

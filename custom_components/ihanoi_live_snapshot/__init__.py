@@ -11,21 +11,29 @@ from .const import (
     CONF_CAMERA_VIDEO_DURATION,
     CONF_CAMERA_VIDEO_RESOLUTION,
     CONF_CAMERAS,
+    CONF_LIVE_BUFFER,
+    CONF_LIVE_CODEC,
+    CONF_LIVE_RESOLUTION,
     CONF_UPDATE_INTERVAL,
     CONF_VIDEO_FRAME_RATE,
+    DEFAULT_LIVE_BUFFER_SECONDS,
+    DEFAULT_LIVE_CODEC,
+    DEFAULT_LIVE_RESOLUTION,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DEFAULT_VIDEO_FRAME_RATE,
     DOMAIN,
 )
 from .device import IhanoiSnapshotAccount, async_remove_persisted_snapshots
+from .live import IhanoiLiveStreamView
 from .video import IhanoiSnapshotVideoView
 
-PLATFORMS = ["image", "button", "sensor", "binary_sensor", "number", "switch", "select"]
+PLATFORMS = ["camera", "image", "button", "sensor", "binary_sensor", "number", "switch", "select"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the playback view once, including across config-entry reloads."""
+    """Register the playback views once, including across config-entry reloads."""
     hass.http.register_view(IhanoiSnapshotVideoView(hass))
+    hass.http.register_view(IhanoiLiveStreamView(hass))
     return True
 
 
@@ -44,6 +52,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         dataset.get(CONF_CAMERA_VIDEO_RESOLUTION, {}),
         config_entry=entry,
         video_frame_rate=dataset.get(CONF_VIDEO_FRAME_RATE, DEFAULT_VIDEO_FRAME_RATE),
+        live_buffer_seconds=dataset.get(CONF_LIVE_BUFFER, DEFAULT_LIVE_BUFFER_SECONDS),
+        live_codec=dataset.get(CONF_LIVE_CODEC, DEFAULT_LIVE_CODEC),
+        live_resolution=dataset.get(CONF_LIVE_RESOLUTION, DEFAULT_LIVE_RESOLUTION),
     )
     await account.async_load_persisted_snapshots()
     await account.async_load_camera_list()

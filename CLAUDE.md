@@ -272,6 +272,30 @@ pattern, just for a different purpose (refreshing a lookup table, not entity sta
   option, so they stay in sync (see `device.py` above for the persistence/reload
   mechanics). No `should_poll`; `available` follows the same `camera_id in
   account.cameras` rule as the other per-camera entities.
+- `live.py` + `camera.py` — live viewing (Media > Camera). `IhanoiLiveCamera(Camera)`, one
+  per camera (`camera.{camera_id}_live`, `CameraEntityFeature.STREAM`), returns a loopback
+  URL from `stream_source()` (`http(s)://127.0.0.1:{hass.config.api.port}/api/{DOMAIN}/live/
+  {entry_id}/{camera_id}?token=...`) served by `IhanoiLiveStreamView` (`requires_auth =
+  False` because HA's stream worker and go2rtc fetch it without a session; a per-camera
+  `secrets.token_urlsafe` regenerated per account instance authorizes it instead). HA's
+  `stream` turns that into HLS and its built-in go2rtc into WebRTC — the integration never
+  speaks WebRTC itself. Stills (`async_camera_image`) return the cached snapshot/preview,
+  never a new connection. `LiveStreamManager` (`account.live`) owns one `LiveStream` per
+  watched camera, shared by all subscribers and started on the first one / stopped
+  `LIVE_IDLE_TIMEOUT` after the last: WSS (re-reading `wss_url` on every reconnect) →
+  `hevc.AccessUnitAssembler` (NALs → complete pictures, starting at a VPS) →
+  `JitterBuffer` (pure policy, unit-tested: hold until `CONF_LIVE_BUFFER` seconds are
+  queued, rebuffer fully on underrun, release 5% faster above 1.5x target, drop to a
+  keyframe above 3x/byte cap) → ffmpeg stdin paced at the native frame rate
+  (`detect_frame_rate`, else measured arrival rate) → MPEG-TS on stdout, broadcast in
+  whole 188-byte packets. `hevc.build_live_ffmpeg_args` gives ffmpeg `-framerate` timing
+  (raw HEVC has no timestamps); never add `-fflags nobuffer` (drops HEVC reference
+  pictures), and `CONF_LIVE_CODEC="hevc"` stream copy only works without B-frames (the
+  real iHanoi feeds have none; the mpegts muxer rejects B-frame copies). Global options
+  `CONF_LIVE_BUFFER`/`CONF_LIVE_CODEC`/`CONF_LIVE_RESOLUTION` live in the config/options
+  flow's first step (`LIVE_KEYS` in `config_flow.py`); changing them reloads the entry.
+  `tests/test_live.py` has an end-to-end test pushing a libx265 stream through a fake
+  socket into real ffmpeg and checking the output with ffprobe.
 - `ihanoi_camera.json` — the bundled/"mang đi sẵn" (pre-shipped) camera table, a copy of
   `working/ihanoi_camera.json`. Read by `config_flow.py` (for the dropdown) and
   `device.py` (at entry setup); overwritten in place by

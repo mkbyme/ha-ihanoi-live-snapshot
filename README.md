@@ -55,11 +55,18 @@ không cần mở app/web iHanoi riêng để xem tình hình giao thông tại 
     cho mọi camera: **Source (mặc định), 24, 15, 10, 5 fps**. Giữ nhịp nguồn để tránh
     đổi tốc độ khi mạng nhận gói dồn/trễ, chỉ thu nhỏ và không phóng to nguồn nhỏ. Nhãn ngày giờ
     chạy theo video, dùng múi giờ cấu hình trong Home Assistant.
+16. **Xem trực tiếp (`camera`)** cho mỗi camera, mở được ở **Media → Camera** hoặc thẻ
+    camera trên dashboard. Tích hợp proxy luồng gốc qua một **bộ đệm chống giật 3–10 giây**
+    (cấu hình chung, mặc định 5 giây): hình phát chậm hơn nguồn đúng khoảng đó nhưng ổn
+    định khi mạng nhận gói dồn/trễ. Phát qua HLS của Home Assistant, và qua **WebRTC** khi
+    tích hợp go2rtc có sẵn của Home Assistant đang chạy. Chỉ kết nối nguồn khi có người
+    xem, dùng chung một kết nối cho mọi người xem.
 
 ### Entity được tạo (mỗi camera một Device)
 
 | Entity | Loại | Ý nghĩa |
 |---|---|---|
+| `camera.{ten_camera}_live` | Camera | Xem trực tiếp (HLS/WebRTC) qua bộ đệm chống giật; ảnh tĩnh/thumbnail là snapshot gần nhất |
 | `image.{ten_camera}` | Ảnh | Snapshot mới nhất (JPEG, nén theo tỉ lệ đã cấu hình) chụp được từ live stream của camera, có nhãn thời gian |
 | `image.{ten_camera}_preview` | Ảnh | Bản thu nhỏ 640x360 px của snapshot ở trên, cùng thời điểm chụp |
 | `number.{ten_camera}_quality` | Số (Config) | Tỉ lệ nén JPEG (30-100%) của camera này, chỉnh trực tiếp không cần vào Configure |
@@ -112,6 +119,8 @@ Hoặc thêm thủ công:
     └── custom_components
         └── ihanoi_live_snapshot
             └── __init__.py
+            └── camera.py
+            └── live.py
             └── image.py
             └── button.py
             └── switch.py
@@ -223,6 +232,41 @@ Các thay đổi công tắc/thời lượng/độ phân giải được lưu qu
 lần cập nhật tiếp theo. Tắt công tắc sẽ giữ clip gần nhất. Bỏ chọn/xóa camera sẽ dừng
 lượt chụp đang chạy và xóa clip của camera đó; xóa tích hợp sẽ xóa toàn bộ cache. Video được phục
 vụ qua xác thực của Home Assistant.
+
+### Xem trực tiếp (Media → Camera)
+
+Mỗi camera có entity `camera.{ten_camera}_live`. Mở **Media → Camera** (hoặc thêm thẻ
+*Picture Entity*/*Picture Glance* với chế độ camera `live`) để xem. Ba tùy chọn **dùng chung
+cho mọi camera** nằm trong **Settings → Devices & Services → iHanoi Live Snapshot → Configure**:
+
+| Tùy chọn | Mặc định | Ý nghĩa |
+|---|---|---|
+| Bộ đệm xem trực tiếp | 5 giây | 3–10 giây. Hình phát chậm hơn nguồn đúng khoảng này; lớn hơn = ổn định hơn nhưng trễ hơn |
+| Định dạng luồng | H.264 | **H.264**: chuyển mã, xem được trên mọi trình duyệt và WebRTC, tốn CPU khi đang xem. **HEVC**: giữ nguyên luồng gốc, gần như không tốn CPU nhưng chỉ phát được trên trình duyệt/thiết bị hỗ trợ HEVC (Safari, ứng dụng iOS, Chrome/Edge có giải mã phần cứng) |
+| Độ phân giải tối đa | Full HD | Chỉ áp dụng cho H.264; camera nhỏ hơn giữ nguyên kích thước. Giảm xuống HD nếu máy chủ yếu (vd. Raspberry Pi) và chọn camera 2,7K/4K |
+
+Cách hoạt động: khi có người xem, tích hợp mở một kết nối WebSocket tới camera, gom
+từng khung hình hoàn chỉnh vào bộ đệm, đợi đủ số giây đã cấu hình rồi mới phát ra
+đều đặn theo FPS gốc của camera qua ffmpeg (thành MPEG-TS). Luồng của Home Assistant (HLS)
+và go2rtc (WebRTC) đọc luồng đó như một camera URL bình thường. Nếu mạng khựng ngắn hơn
+độ dài bộ đệm, người xem không thấy gì; nếu bộ đệm cạn, hình dừng một lần để nạp lại
+đủ bộ đệm thay vì giật liên tục. Khi bộ đệm dồn quá nhiều, luồng phát nhanh hơn 5% (không
+nhận ra bằng mắt) để độ trễ không tăng mãi. Mất kết nối nguồn sẽ tự kết nối lại; kết nối
+đóng sau khoảng 15 giây không còn ai xem. Tổng độ trễ so với nguồn ≈ bộ đệm + vài giây của HLS
+(WebRTC trễ ít hơn HLS).
+
+Lưu ý:
+
+- Cần tích hợp `stream` của Home Assistant (có sẵn trong `default_config`). WebRTC cần
+  tích hợp **go2rtc** có sẵn của Home Assistant (2024.11+, cũng nằm trong `default_config`);
+  không có go2rtc thì vẫn xem được qua HLS.
+- Ảnh tĩnh/thumbnail của entity camera là snapshot gần nhất (không mở kết nối mỗi lần
+  làm mới thumbnail); bấm **Update** để có ảnh mới.
+- `wss_url` của danh sách camera có thời hạn; nếu xem trực tiếp báo lỗi kết nối, bấm
+  **Update Camera List** (hoặc để chu kỳ tự động làm mới chạy).
+- Luồng nội bộ được phục vụ tại `/api/ihanoi_live_snapshot/live/...` trên `127.0.0.1`,
+  bảo vệ bằng token ngẫu nhiên đổi mỗi lần khởi động lại; nếu `http:` cấu hình
+  `server_host` không gồm `127.0.0.1` thì xem trực tiếp sẽ không kết nối được.
 
 ## Kiểm thử khi phát triển
 
