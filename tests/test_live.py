@@ -115,6 +115,14 @@ class JitterBufferTests(unittest.TestCase):
         buffer.push(unit(True))
         self.assertEqual(len(buffer), 1)
 
+    def test_bitrate_of_queued_video(self):
+        buffer = live.JitterBuffer(3)
+        buffer.push(unit(size=1000))
+        self.assertIsNone(buffer.bitrate())
+        buffer.frame_rate = 10
+        buffer.push(unit(size=3000))
+        self.assertEqual(buffer.bitrate(), 160_000)
+
     def test_restart_at_keyframe(self):
         buffer = self.make()
         buffer.restart_at_keyframe()
@@ -130,6 +138,11 @@ class FfmpegArgsTests(unittest.TestCase):
         self.assertIn("12.500000000", args)
         self.assertEqual(args[args.index("-g") + 1], "25")
         self.assertIn("min(iw,1920)", " ".join(args))
+        self.assertEqual(args[args.index("-bf") + 1], "0")
+        self.assertNotIn("-maxrate", args)
+        capped = build_live_ffmpeg_args(25, True, None, 300_000)
+        self.assertEqual(capped[capped.index("-maxrate") + 1], "300000")
+        self.assertEqual(capped[capped.index("-bufsize") + 1], "600000")
         copy = build_live_ffmpeg_args(25, False, (1920, 1080))
         self.assertEqual(copy[copy.index("-c:v") + 1], "copy")
         self.assertNotIn("-vf", copy)

@@ -288,7 +288,12 @@ pattern, just for a different purpose (refreshing a lookup table, not entity sta
   queued, rebuffer fully on underrun, release 5% faster above 1.5x target, drop to a
   keyframe above 3x/byte cap) → ffmpeg stdin paced at the native frame rate
   (`detect_frame_rate`, else measured arrival rate) → MPEG-TS on stdout, broadcast in
-  whole 188-byte packets. `hevc.build_live_ffmpeg_args` gives ffmpeg `-framerate` timing
+  whole 188-byte packets. H.264 output is tuned for mobile data: `veryfast`, `-bf 0`
+  (WebRTC-safe), CRF 28, x264 `-threads 2` and decoder `-threads 1`, plus a VBV cap
+  (`-maxrate`) at the source bitrate measured over the jitter buffer
+  (`JitterBuffer.bitrate()` x `LIVE_BITRATE_FACTOR`, floor `MIN_LIVE_BITRATE`). Don't go
+  back to `ultrafast`/`-tune zerolatency`: on real feeds that was 1.3-5x the source
+  bitrate. `hevc.build_live_ffmpeg_args` gives ffmpeg `-framerate` timing
   (raw HEVC has no timestamps); never add `-fflags nobuffer` (drops HEVC reference
   pictures), and `CONF_LIVE_CODEC="hevc"` stream copy only works without B-frames (the
   real iHanoi feeds have none; the mpegts muxer rejects B-frame copies). Global options

@@ -43,6 +43,11 @@ DEFAULT_LIVE_RESOLUTION = "full_hd"
 # Keep the source connection warm briefly so a player reconnect doesn't restart buffering.
 LIVE_IDLE_TIMEOUT = 15  # seconds
 MAX_LIVE_BUFFER_BYTES = 64 * 1024 * 1024
+# H.264 live output is capped at this multiple of the measured source (HEVC) bitrate,
+# so re-streaming never uses more mobile data than the camera itself. The floor keeps
+# tiny/static feeds from being starved into a blocky mess.
+LIVE_BITRATE_FACTOR = 1.0
+MIN_LIVE_BITRATE = 150_000  # bit/s
 
 # Per-camera JPEG compression quality, keyed by camera_id (dict of camera_id -> int).
 # Used both for the full-size snapshot and the preview thumbnail below, so there's one

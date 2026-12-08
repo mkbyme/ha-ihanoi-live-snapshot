@@ -37,8 +37,10 @@ from .const import (
     CLIENT_HELLO,
     DEFAULT_CAPTURE_TIMEOUT,
     DOMAIN,
+    LIVE_BITRATE_FACTOR,
     LIVE_IDLE_TIMEOUT,
     MAX_LIVE_BUFFER_BYTES,
+    MIN_LIVE_BITRATE,
     SIGNAL_CAMERA_UPDATED,
     VIDEO_RESOLUTIONS,
     WS_USER_AGENT,
@@ -139,6 +141,12 @@ class JitterBuffer:
         unit = self.frames.popleft()
         self.bytes -= len(unit.data)
         return unit
+
+    def bitrate(self) -> int | None:
+        """Bits per second of the queued video, i.e. the source's recent bitrate."""
+        if self.frame_rate is None or not self.frames:
+            return None
+        return round(self.bytes * 8 * self.frame_rate / len(self.frames))
 
     def interval(self) -> float:
         """Seconds until the next frame should be released."""
@@ -362,7 +370,7 @@ class LiveStream:
                     await wait_for_data(0.5)
                     continue
                 if process is None:
-                    process = await self._start_ffmpeg(buffer.frame_rate)
+                    process = await self._start_ffmpeg(buffer.frame_rate, buffer.bitrate())
                     group.create_task(pump(process.stdout))
                     group.create_task(drain_stderr(process.stderr))
                 unit = buffer.pop()
@@ -417,10 +425,23 @@ class LiveStream:
                     "Live stream for %s dropped %d late frames", self.camera_id, buffer.dropped
                 )
 
-    async def _start_ffmpeg(self, frame_rate: float) -> asyncio.subprocess.Process:
+    async def _start_ffmpeg(
+        self, frame_rate: float, source_bitrate: int | None
+    ) -> asyncio.subprocess.Process:
         manager = self._manager
+        # Cap the H.264 output at the source's own bitrate (measured over the whole
+        # jitter buffer, so a single keyframe doesn't skew it) so re-streaming never
+        # costs viewers more data than watching the camera directly.
+        max_bitrate = None
+        if source_bitrate is not None:
+            max_bitrate = max(MIN_LIVE_BITRATE, round(source_bitrate * LIVE_BITRATE_FACTOR))
+        _LOGGER.debug(
+            "Live stream for %s: source %s bit/s, output cap %s bit/s",
+            self.camera_id, source_bitrate, max_bitrate,
+        )
         args = build_live_ffmpeg_args(
-            frame_rate, manager.codec == "h264", VIDEO_RESOLUTIONS.get(manager.resolution)
+            frame_rate, manager.codec == "h264", VIDEO_RESOLUTIONS.get(manager.resolution),
+            max_bitrate,
         )
         return await asyncio.create_subprocess_exec(
             *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
